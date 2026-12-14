@@ -111,9 +111,9 @@ class Selfupdate extends Model
 
 		$this->currentVersion   = defined('AKEEBA_PANOPTICON_VERSION') ? AKEEBA_PANOPTICON_VERSION : 'dev';
 		$this->primaryUpdateUrl = $this->container['primaryUpdateUrl'] ??
-		                          'https://getpanopticon.com/update.json';
+		                          'https://github.com/newlinewebdesign/panopticon/releases/latest/download/update.json';
 		$this->updateStreamUrl  = $this->container['updateStreamUrl'] ??
-		                          'https://api.github.com/repos/getpanopticon/panopticon/releases';
+		                          'https://api.github.com/repos/newlinewebdesign/panopticon/releases';
 	}
 
 	/**

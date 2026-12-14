@@ -1,5 +1,9 @@
 # Akeeba Panopticon
 
+> **This is the New Line Web Design fork.** Akeeba discontinued Panopticon on 8 December 2026. This fork continues from
+> 2.6.0, and installations running it get their updates from this repository's releases. It is not affiliated with, or
+> supported by, Akeeba Ltd. The original notice and documentation follow. To make a release, see `build/fork-release.sh`.
+
 Self-hosted site monitoring and management
 
 **THIS PROJECT HAS BEEN DISCONTINUED**

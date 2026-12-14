@@ -97,7 +97,7 @@
         <exclude name="languages/*.pot" />
         <exclude name="languages/*.glossary.md" />
 
-        <!-- Placeholder and OS files. The (empty) user_code directory itself is still packaged. -->
+        <!-- Placeholder and OS files. -->
         <exclude name="**/.gitkeep" />
         <exclude name="**/.DS_Store" />
 
@@ -120,7 +120,6 @@
         <exclude name="tmp/compiled_templates/**" />
         <exclude name="tmp/session/**" />
 
-        <exclude name="user_code/ViewTemplates/**" />
         <exclude name="user_code/*.php" />
         <exclude name="user_code/*.pem" />
         <exclude name="user_code/*.json" />

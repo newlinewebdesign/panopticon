@@ -42,6 +42,14 @@
 ### User code dir
 /user_code/*
 !/user_code/.gitkeep
+# Add-ons which ship with this fork. user_code/bootstrap.php stays local to each installation.
+!/user_code/Controller
+!/user_code/Library
+!/user_code/Model
+!/user_code/Plugin
+!/user_code/Task
+!/user_code/View
+!/user_code/ViewTemplates
 
 ### Composer
 /vendor

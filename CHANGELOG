@@ -1,4 +1,12 @@
 <?php die(); ?>
+Akeeba Panopticon 2.6.1 (New Line Web Design fork)
+================================================================================
+! Updates now come from github.com/newlinewebdesign/panopticon; the original project has been discontinued
++ The J2Commerce Audit, site backup and onboarding add-ons are now part of the package
+# [HIGH] J2Commerce Audit: the page and its CSV export failed on 2.6.0, which removed User::authorise()
+# [HIGH] Site backup add-ons: backup profiles and the offsite backup summary returned error 500 on 2.6.0
+# [LOW] J2Commerce Audit: an uninstall request which failed without a response could stop the page with an error
+
 Akeeba Panopticon 2.6.0
 ================================================================================
 ! Security release: fixes critical issues in earlier versions; update as soon as possible
