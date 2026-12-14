@@ -174,7 +174,8 @@ abstract class InstallationScript
 
 		$zip = new ZipArchive();
 		$zip->open($filePath);
-		$zip->extractTo($targetPath);
+		// Every file in the ZIP is inside a `langs` folder already.
+		$zip->extractTo(dirname($targetPath));
 		$zip->close();
 		unlink($filePath);
 	}
@@ -459,7 +460,8 @@ abstract class InstallationScript
 		$finder = new Finder();
 		$finder->ignoreDotFiles(true)
 			->ignoreVCS(true)
-			->ignoreVCSIgnored(true)
+			// The sources are in node_modules, which is Git-ignored.
+			->ignoreVCSIgnored(false)
 			->in($from)
 			->files();
 

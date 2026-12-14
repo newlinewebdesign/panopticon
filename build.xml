@@ -123,6 +123,8 @@
         <exclude name="user_code/*.php" />
         <exclude name="user_code/*.pem" />
         <exclude name="user_code/*.json" />
+        <!-- Sample overrides, never part of the package -->
+        <exclude name="user_code/ViewTemplates/Mailtemplates/**" />
 
         <!--
         Clean up Composer vendor folder: generic rules for every package. LICENSE* and README* files are

@@ -1,0 +1,255 @@
+name: Nightly library updates
+
+# Updates the third-party libraries, builds and tests a complete package, and publishes it as the next patch release.
+#
+# - Nothing to update: stops after the first job.
+# - Something fails: publishes nothing and opens an issue (or updates the open one).
+# - The `release` environment decides whether publishing waits for an approval. Remove its required reviewer
+#   (Settings > Environments > release) to publish without asking.
+#
+# Only the publish job can write to the repository, and it runs no third-party library code.
+
+on:
+  schedule:
+    - cron: '17 7 * * *'
+  workflow_dispatch:
+  push:
+    branches: [nightly-libraries]
+
+permissions:
+  contents: read
+
+# A newer run replaces one which is still waiting for an approval.
+concurrency:
+  group: libraries-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Update, build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      changed: ${{ steps.update.outputs.changed }}
+      version: ${{ steps.update.outputs.version }}
+    services:
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: panopticon_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      # No NPM package we use needs its install script.
+      npm_config_ignore_scripts: 'true'
+      # Composer reads its library list from GitHub, which limits anonymous requests.
+      COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ github.token }}"}}'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+
+      # Pinned to a commit: this action is not GitHub's own.
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: '8.5'
+          extensions: curl, dom, json, mbstring, openssl, simplexml, zip, pdo_mysql, mysqli
+          coverage: none
+
+      - name: Update the libraries
+        id: update
+        run: |
+          php .github/ci/update-libraries.php "$RUNNER_TEMP/report.json"
+          jq -r '"changed=\(.changed)", "version=\(.version // "")"' "$RUNNER_TEMP/report.json" >> "$GITHUB_OUTPUT"
+          jq -r '
+            def list($title): if length > 0 then "### \($title)\n\n" + (map("- " + .) | join("\n")) + "\n" else empty end;
+            (.changes | list("Updated")),
+            (.heldBack | list("Waiting, released less than 3 days ago")),
+            (.openAdvisories | list("Known security problems without a compatible update")),
+            if .changed then empty else "Nothing to release." end' "$RUNNER_TEMP/report.json" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo '### Newer versions outside our limits (never automatic)'
+            echo '```'
+            composer outdated --locked --direct --major-only 2>/dev/null || true
+            composer outdated --locked symfony/error-handler --format=json 2>/dev/null | jq -r '"symfony/error-handler " + .versions[0] + ", latest " + .latest' || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fail when a known security problem has no compatible update
+        # Only on a night without updates, so that it never holds back the updates which do exist.
+        if: steps.update.outputs.changed != 'true'
+        run: jq -e '.openAdvisories == []' "$RUNNER_TEMP/report.json"
+
+      - name: Install the libraries
+        if: steps.update.outputs.changed == 'true'
+        run: |
+          npm install --global sass@1
+          # The build skips compiled files which look newer than their source.
+          touch media/scss/*.scss
+          find media/js -name '*.js' ! -name '*.min.js' -exec touch {} +
+          composer validate --strict
+          composer install --prefer-dist --no-progress
+
+      - name: Unit and integration tests
+        if: steps.update.outputs.changed == 'true'
+        run: |
+          cp .env.test.example .env.test
+          sed -i -e 's/^PANOPTICON_DBUSER=.*/PANOPTICON_DBUSER=root/' -e 's/^PANOPTICON_DBPASS=.*/PANOPTICON_DBPASS=root/' \
+            -e 's/^PANOPTICON_DBHOST=.*/PANOPTICON_DBHOST=127.0.0.1/' .env.test
+          composer test
+          rm .env.test
+
+      - name: Build the package
+        if: steps.update.outputs.changed == 'true'
+        run: |
+          composer install --no-dev --prefer-dist --no-progress
+          php .github/ci/package.php "${{ steps.update.outputs.version }}"
+          # Exactly these files change in the repository when the release is published.
+          git add CHANGELOG RELEASENOTES.md composer.lock package-lock.json media/css media/js
+          git diff --cached --binary > release/changes.patch
+          cp RELEASENOTES.md "$RUNNER_TEMP/report.json" release/
+
+      - uses: actions/upload-artifact@v7
+        if: steps.update.outputs.changed == 'true'
+        with:
+          name: package
+          path: release/
+          retention-days: 30
+
+  test:
+    name: ${{ matrix.name }}
+    needs: build
+    if: needs.build.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # PHP 8.5 and MariaDB 11.8 are what the live site runs.
+        include:
+          - name: New installation
+            run: tests/Installation/run.sh --zip="$ZIP" --php=8.5 --db=mariadb:11.8 --lang=en-GB
+          - name: Upgrade from the current release
+            run: |
+              gh release download -R "$GITHUB_REPOSITORY" -p 'panopticon-*.zip' -D current
+              tests/Upgrade/run.sh current/panopticon-*.zip "$ZIP" 8.5 mariadb:11.8
+          - name: Every page in a browser
+            run: |
+              unzip -qo "$ZIP"
+              tests/browser/run.sh --php=8.5 --db=mariadb:11.8
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: release
+
+      - name: Install the browser test tools
+        run: |
+          cp -r .github/ci/buildfiles ../buildfiles
+          npm ci --prefix ../buildfiles
+          node ../buildfiles/playwright/run.mjs install
+
+      - name: ${{ matrix.name }}
+        run: |
+          ZIP="$PWD/release/panopticon-${{ needs.build.outputs.version }}.zip"
+          ${{ matrix.run }}
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: failed-${{ strategy.job-index }}
+          path: |
+            tests/*/results/
+            release/*.log
+          include-hidden-files: true
+          retention-days: 14
+
+  publish:
+    name: Publish
+    needs: [build, test]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: release
+
+      - name: Commit, tag and release
+        run: |
+          sha=$(jq -r .sha256 release/update.json)
+          echo "$sha  release/panopticon-$VERSION.zip" | sha256sum -c
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git apply --index --include=CHANGELOG --include=RELEASENOTES.md --include=composer.lock --include=package-lock.json \
+            --include='media/css/*' --include='media/js/*' release/changes.patch
+          git commit -q -m "Version $VERSION: library updates"
+          # Refused when main has moved since the tests: the next night builds and tests the new state.
+          git push origin HEAD:main
+          # The updater reads the version from the release NAME.
+          gh release create "$VERSION" "release/panopticon-$VERSION.zip" release/update.json \
+            --title "$VERSION" --notes-file release/RELEASENOTES.md --target "$(git rev-parse HEAD)" --latest
+
+  report:
+    name: Report problems
+    needs: [build, test, publish]
+    if: failure() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: The nightly library update needs attention
+    steps:
+      - name: Open or update the issue
+        run: |
+          {
+            echo "Nothing was published. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo
+            echo 'Failed:'
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" \
+              --jq '.jobs[] | select(.conclusion == "failure") | .name as $job | .steps[] | select(.conclusion == "failure") | "- \($job): \(.name)"'
+            echo
+            echo 'End of the log:'
+            echo '```'
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --jq '.jobs[] | select(.conclusion == "failure") | .id' |
+              while read -r job; do
+                gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" | sed 's/^[^ ]* //' | grep -v '^##\[' | tail -n 60 | cut -c1-300
+              done
+            echo '```'
+          } > body.md
+          issue=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')
+          if [ -n "$issue" ]; then gh issue edit "$issue" --body-file body.md; else gh issue create --title "$TITLE" --body-file body.md; fi

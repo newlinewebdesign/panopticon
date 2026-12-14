@@ -1,0 +1,8 @@
+{
+	"name": "panopticon-buildfiles",
+	"private": true,
+	"type": "module",
+	"dependencies": {
+		"@playwright/test": "^1.56.0"
+	}
+}
