@@ -253,11 +253,9 @@ class J2commerceaudit extends Model
         return $results;
     }
 
-    // Panopticon 2.6.0 removed User::authorise() and the panopticon.view privilege; canViewSite() replaces both.
-    // DELETE WHEN: the live Panopticon is >= 2.6.0; then call canViewSite() directly.
     private static function canView(User $user, Site $site): bool
     {
-        return method_exists($user, 'canViewSite') ? $user->canViewSite($site) : $user->authorise('panopticon.view', $site);
+        return $user->canViewSite($site);
     }
 
     private static function item(object $ext): array
